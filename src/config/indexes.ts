@@ -9,5 +9,6 @@ export async function createIndexes() {
     products.createIndex({ status: 1, finalPrice: 1 }),
     products.createIndex({ status: 1, categoryId: 1 }),
     products.createIndex({ sellerId: 1, createdAt: -1 }),
+    db.collection("reviews").createIndex({ productId: 1, buyerId: 1 }, { unique: true }),
   ]);
 }
