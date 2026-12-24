@@ -10,6 +10,9 @@ import { adminProductRouter } from "./modules/product/product.admin.route.js";
 import { productRouter } from "./modules/product/product.route.js";
 import { sellerProductRouter } from "./modules/product/product.seller.route.js";
 import { userRouter } from "./modules/user/user.route.js";
+import { adminApplicationRouter } from "./modules/seller/application.admin.route.js";
+import { applicationRouter } from "./modules/seller/application.route.js";
+import { adminUserRouter } from "./modules/user/user.admin.route.js";
 
 const app = express();
 
@@ -30,5 +33,7 @@ app.use("/api/admin/products", adminProductRouter);
 
 app.use(notFound);
 app.use(errorHandler);
-
+app.use("/api/seller-applications", applicationRouter);
+app.use("/api/admin/seller-applications", adminApplicationRouter);
+app.use("/api/admin/users", adminUserRouter);
 export default app;
