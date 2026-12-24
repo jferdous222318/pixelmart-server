@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import { ZodError } from "zod";
 import { AppError } from "../utils/AppError.js";
 
 export const notFound: RequestHandler = (req, _res, next) => {
@@ -6,13 +7,21 @@ export const notFound: RequestHandler = (req, _res, next) => {
 };
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  const statusCode =
-    err instanceof AppError ? err.statusCode : (err.status ?? 500);
+  let statusCode: number = err.statusCode ?? err.status ?? 500;
+  let message: string = err.message;
 
-  if (statusCode >= 500) console.error(err);
+  if (err instanceof ZodError) {
+    statusCode = 400;
+    message = err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ");
+  } else if (err.code === 11000) {
+    statusCode = 409;
+    message = "This already exists";
+  }
 
-  res.status(statusCode).json({
-    success: false,
-    message: statusCode >= 500 ? "Something went wrong" : err.message,
-  });
+  if (statusCode >= 500) {
+    console.error(err);
+    message = "Something went wrong";
+  }
+
+  res.status(statusCode).json({ success: false, message });
 };
