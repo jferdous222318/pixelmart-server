@@ -21,6 +21,9 @@ export const publicStages: Document[] = [
   { $project: { fileKey: 0, rejectionReason: 0, sellerId: 0, categoryId: 0 } },
 ];
 
+// Products of blocked or removed sellers are hidden from the public
+export const getActiveSellerIds = () =>
+  db.collection("user").distinct("_id", { role: "seller", status: "active" });
 const sorts: Record<string, Sort> = {
   recent: { createdAt: -1, _id: -1 },
   popular: { totalSales: -1, _id: -1 },
@@ -32,7 +35,10 @@ const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"
 
 export async function findApprovedProducts(query: z.infer<typeof listSchema>) {
   const { search, category, minPrice, maxPrice, rating, fileType, sort, page, limit } = query;
-  const filter: Filter<Document> = { status: "approved" };
+    const filter: Filter<Document> = {
+    status: "approved",
+    sellerId: { $in: await getActiveSellerIds() },
+  };
 
   if (search) {
     const regex = new RegExp(escapeRegex(search), "i");

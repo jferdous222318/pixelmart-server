@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { AppError } from "../../utils/AppError.js";
 import { toObjectId } from "../../utils/toObjectId.js";
-import { findApprovedProducts, products, publicStages } from "./product.service.js";
+import { findApprovedProducts, products, publicStages,getActiveSellerIds } from "./product.service.js";
 import { listSchema } from "./product.validation.js";
 
 export const productRouter = Router();
@@ -15,7 +15,13 @@ productRouter.get("/", async (req, res) => {
 productRouter.get("/:id", async (req, res) => {
   const [data] = await products
     .aggregate([
-      { $match: { _id: toObjectId(req.params.id), status: "approved" } },
+            {
+        $match: {
+          _id: toObjectId(req.params.id),
+          status: "approved",
+          sellerId: { $in: await getActiveSellerIds() },
+        },
+      },
       ...publicStages,
     ])
     .toArray();
