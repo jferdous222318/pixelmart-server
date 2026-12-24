@@ -13,6 +13,8 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   STRIPE_SECRET_KEY: z.string().min(1),
 STRIPE_WEBHOOK_SECRET: z.string().min(1),
+GEMINI_API_KEY: z.string().min(1),
+GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
 });
 
 export const env = schema.parse(process.env);

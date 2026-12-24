@@ -17,6 +17,7 @@ import { applicationRouter } from "./modules/seller/application.route.js";
 import { adminUserRouter } from "./modules/user/user.admin.route.js";
 import { userRouter } from "./modules/user/user.route.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.route.js";
+import { aiRouter } from "./modules/ai/ai.route.js";
 const app = express();
 
 app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
@@ -43,6 +44,7 @@ app.use("/api/admin/users", adminUserRouter);
 app.use("/api/reviews", reviewRouter);
 app.use("/api/orders", orderRouter);
 app.use("/api/dashboard", dashboardRouter);
+app.use("/api/ai", aiRouter);
 // These two must stay last
 app.use(notFound);
 app.use(errorHandler);
