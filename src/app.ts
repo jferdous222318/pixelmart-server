@@ -1,6 +1,7 @@
 import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express from "express";
+import { connectDB } from "./config/db.js";
 import { env } from "./config/env.js";
 import { auth } from "./lib/auth.js";
 import { errorHandler, notFound } from "./middlewares/errorHandler.js";
@@ -25,7 +26,11 @@ import { aiRouter } from "./modules/ai/ai.route.js";
 const app = express();
 
 app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
-
+// Every API request makes sure the database is connected first
+app.use("/api", async (_req, _res, next) => {
+  await connectDB();
+  next();
+});
 // These two must stay above express.json()
 app.all("/api/auth/{*any}", toNodeHandler(auth));
 app.post("/api/payments/webhook", express.raw({ type: "application/json" }), stripeWebhook);
