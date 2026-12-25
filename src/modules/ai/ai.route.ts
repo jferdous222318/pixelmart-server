@@ -24,6 +24,7 @@ aiRouter.post("/recommend", async (req, res) => {
 
   let ids: string[];
   try {
+        if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not set");
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL}:generateContent`,
       {
