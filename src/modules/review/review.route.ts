@@ -1,7 +1,9 @@
 import { Router } from "express";
+import type { Document } from "mongodb";
 import { z } from "zod";
 import { db } from "../../config/db.js";
-import { verifyAdmin, verifyBuyer, verifyToken } from "../../middlewares/auth.middleware.js";
+import { verifyAdmin, verifyBuyer, verifySeller, verifyToken } from "../../middlewares/auth.middleware.js";
+import { pageMeta, pageSchema } from "../../utils/pagination.js";
 import { AppError } from "../../utils/AppError.js";
 import { toObjectId } from "../../utils/toObjectId.js";
 
@@ -10,7 +12,30 @@ const schema = z.object({
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(5).max(1000),
 });
+const listSchema = pageSchema.extend({
+  rating: z.coerce.number().int().min(1).max(5).optional(),
+  product: z.string().optional(),
+});
 
+// Reviews with reviewer and product names, newest first
+async function findReviews(filter: Document, page: number, limit: number) {
+  const [data, total] = await Promise.all([
+    reviews
+      .aggregate([
+        { $match: filter },
+        { $sort: { createdAt: -1 } },
+        { $skip: (page - 1) * limit },
+        { $limit: limit },
+        { $lookup: { from: "user", localField: "buyerId", foreignField: "_id", as: "buyer" } },
+        { $lookup: { from: "products", localField: "productId", foreignField: "_id", as: "product" } },
+        { $addFields: { reviewer: { $first: "$buyer.name" }, productName: { $first: "$product.name" } } },
+        { $project: { buyer: 0, product: 0, buyerId: 0 } },
+      ])
+      .toArray(),
+    reviews.countDocuments(filter),
+  ]);
+  return { data, meta: pageMeta(total, page, limit) };
+}
 async function updateRating(productId: unknown) {
   const [stats] = await reviews
     .aggregate([
@@ -38,9 +63,28 @@ reviewRouter.get("/product/:productId", async (req, res) => {
   res.json({ success: true, data });
 });
 
-reviewRouter.get("/mine", verifyToken, verifyBuyer, async (req, res) => {
-  const data = await reviews.find({ buyerId: toObjectId(req.user!.id) }).sort({ createdAt: -1 }).toArray();
+reviewRouter.get("/latest", async (_req, res) => {
+  const { data } = await findReviews({ isRemoved: false }, 1, 6);
   res.json({ success: true, data });
+});
+
+reviewRouter.get("/mine", verifyToken, verifyBuyer, async (req, res) => {
+  const { data } = await findReviews({ buyerId: toObjectId(req.user!.id) }, 1, 100);
+  res.json({ success: true, data });
+});
+
+reviewRouter.get("/seller", verifyToken, verifySeller, async (req, res) => {
+  const { page, limit, rating, product } = listSchema.parse(req.query);
+  const productIds = await db
+    .collection("products")
+    .distinct("_id", { sellerId: toObjectId(req.user!.id), ...(product && { _id: toObjectId(product) }) });
+  const filter = { isRemoved: false, productId: { $in: productIds }, ...(rating && { rating }) };
+  res.json({ success: true, ...(await findReviews(filter, page, limit)) });
+});
+
+reviewRouter.get("/", verifyToken, verifyAdmin, async (req, res) => {
+  const { page, limit } = listSchema.parse(req.query);
+  res.json({ success: true, ...(await findReviews({ isRemoved: false }, page, limit)) });
 });
 
 reviewRouter.post("/", verifyToken, verifyBuyer, async (req, res) => {
