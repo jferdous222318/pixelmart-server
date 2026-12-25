@@ -13,17 +13,24 @@ dashboardRouter.use(verifyToken);
 
 dashboardRouter.get("/buyer", verifyBuyer, async (req, res) => {
   const buyerId = toObjectId(req.user!.id);
-  const [[totals], reviews, recent] = await Promise.all([
+  const [[totals], reviews, recent, downloads] = await Promise.all([
     run("orders", [
       { $match: { buyerId, paymentStatus: "paid" } },
       { $group: { _id: null, purchases: { $sum: 1 }, spent: { $sum: "$total" }, downloads: { $sum: { $size: "$items" } } } },
     ]),
     db.collection("reviews").countDocuments({ buyerId, isRemoved: false }),
     db.collection("orders").find({ buyerId, paymentStatus: "paid" }).sort({ paidAt: -1 }).limit(5).toArray(),
+    run("orders", [
+      { $match: { buyerId, paymentStatus: "paid" } },
+      { $unwind: "$items" },
+      { $match: { "items.downloadedAt": { $exists: true } } },
+      { $sort: { "items.downloadedAt": -1 } },
+      { $limit: 5 },
+      { $project: { _id: "$items.productId", name: "$items.name", downloadedAt: "$items.downloadedAt" } },
+    ]),
   ]);
-  res.json({ success: true, data: { purchases: 0, spent: 0, downloads: 0, ...totals, reviews, recent } });
+  res.json({ success: true, data: { purchases: 0, spent: 0, downloads: 0, ...totals, reviews, recent, recentDownloads: downloads } });
 });
-
 dashboardRouter.get("/seller", verifySeller, async (req, res) => {
   const sellerId = toObjectId(req.user!.id);
   const sold = [

@@ -5,8 +5,9 @@ import { env } from "../../config/env.js";
 import { verifyBuyer, verifyToken } from "../../middlewares/auth.middleware.js";
 import { AppError } from "../../utils/AppError.js";
 import { toObjectId } from "../../utils/toObjectId.js";
+import { sendFile } from "../file/file.service.js";
 import { getActiveSellerIds, products } from "../product/product.service.js";
-import { fulfilOrder, stripe } from "./payment.service.js";
+import { cancelOrder, fulfilOrder, stripe } from "./payment.service.js";
 
 const orders = db.collection("orders");
 const cents = (n: number) => Math.round(n * 100);
@@ -53,8 +54,9 @@ orderRouter.post("/checkout", async (req, res) => {
     })),
     metadata: { orderId: insertedId.toString() },
     success_url: `${env.CLIENT_URL}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${env.CLIENT_URL}/payment/cancelled`,
+    cancel_url: `${env.CLIENT_URL}/payment/cancelled?order_id=${insertedId}`,
   });
+  await orders.updateOne({ _id: insertedId }, { $set: { checkoutId: checkout.id } });
   res.status(201).json({ success: true, data: { url: checkout.url } });
 });
 
@@ -70,6 +72,41 @@ orderRouter.post("/confirm", async (req, res) => {
 });
 
 orderRouter.get("/mine", async (req, res) => {
-  const data = await orders.find({ buyerId: toObjectId(req.user!.id) }).sort({ createdAt: -1 }).toArray();
+  const data = await orders
+    .aggregate([
+      { $match: { buyerId: toObjectId(req.user!.id) } },
+      { $sort: { createdAt: -1 } },
+      { $lookup: { from: "payments", localField: "_id", foreignField: "orderId", as: "payment" } },
+      { $addFields: { payment: { $first: "$payment" } } },
+    ])
+    .toArray();
   res.json({ success: true, data });
+});
+
+orderRouter.post("/:id/cancel", async (req, res) => {
+  const order = await orders.findOne({
+    _id: toObjectId(req.params.id), buyerId: toObjectId(req.user!.id), status: "pending",
+  });
+  if (!order?.checkoutId) throw new AppError(404, "No pending order found");
+
+  // Closing the Stripe page first means a cancelled order can never be paid
+  let checkout = await stripe.checkout.sessions.retrieve(order.checkoutId);
+  if (checkout.status === "open") checkout = await stripe.checkout.sessions.expire(order.checkoutId);
+  if (checkout.status !== "expired") throw new AppError(409, "This order is already paid");
+  await cancelOrder(checkout);
+  res.json({ success: true, message: "Order cancelled" });
+});
+
+// Only a buyer with a paid order can download the file
+orderRouter.get("/download/:productId", async (req, res) => {
+  const productId = toObjectId(req.params.productId);
+  const order = await orders.findOneAndUpdate(
+    { buyerId: toObjectId(req.user!.id), paymentStatus: "paid", "items.productId": productId },
+    { $set: { "items.$.downloadedAt": new Date() } },
+  );
+  if (!order) throw new AppError(403, "Buy this product to download it");
+
+  const product = await products.findOne({ _id: productId });
+  if (!product) throw new AppError(404, "Product not found");
+  await sendFile(product.fileKey, res);
 });
