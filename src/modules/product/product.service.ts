@@ -26,6 +26,7 @@ export const getActiveSellerIds = () =>
   db.collection("user").distinct("_id", { role: "seller", status: "active" });
 const sorts: Record<string, Sort> = {
   recent: { createdAt: -1, _id: -1 },
+    rating: { ratingAverage: -1, ratingCount: -1, _id: -1 },
   popular: { totalSales: -1, _id: -1 },
   price_asc: { finalPrice: 1, _id: 1 },
   price_desc: { finalPrice: -1, _id: -1 },
@@ -34,16 +35,23 @@ const sorts: Record<string, Sort> = {
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export async function findApprovedProducts(query: z.infer<typeof listSchema>) {
-  const { search, category, minPrice, maxPrice, rating, fileType, sort, page, limit } = query;
-    const filter: Filter<Document> = {
-    status: "approved",
-    sellerId: { $in: await getActiveSellerIds() },
-  };
+    const { search, category, seller, minPrice, maxPrice, rating, fileType, sort, page, limit } = query;
+  const activeSellers = await getActiveSellerIds();
+  const filter: Filter<Document> = { status: "approved", sellerId: { $in: activeSellers } };
 
   if (search) {
     const regex = new RegExp(escapeRegex(search), "i");
-    filter.$or = [{ name: regex }, { description: regex }, { tags: regex }];
+    // Creator and category names live in other collections
+    const [creators, categoryIds] = await Promise.all([
+      db.collection("user").distinct("_id", { _id: { $in: activeSellers }, name: regex }),
+      db.collection("categories").distinct("_id", { name: regex }),
+    ]);
+    filter.$or = [
+      { name: regex }, { description: regex }, { tags: regex }, { fileType: regex },
+      { sellerId: { $in: creators } }, { categoryId: { $in: categoryIds } },
+    ];
   }
+  if (seller) filter.$and = [{ sellerId: toObjectId(seller) }];
   if (category) filter.categoryId = toObjectId(category);
   if (fileType) filter.fileType = fileType;
   if (rating !== undefined) filter.ratingAverage = { $gte: rating };
