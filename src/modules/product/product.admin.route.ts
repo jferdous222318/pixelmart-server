@@ -3,6 +3,7 @@ import { z } from "zod";
 import { verifyAdmin, verifyToken } from "../../middlewares/auth.middleware.js";
 import { AppError } from "../../utils/AppError.js";
 import { toObjectId } from "../../utils/toObjectId.js";
+import { sendFile } from "../file/file.service.js";
 import { products } from "./product.service.js";
 
 const statusSchema = z
@@ -46,7 +47,11 @@ adminProductRouter.get("/", async (req, res) => {
 
   res.json({ success: true, data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
 });
-
+adminProductRouter.get("/:id/file", async (req, res) => {
+  const product = await products.findOne({ _id: toObjectId(req.params.id) });
+  if (!product) throw new AppError(404, "Product not found");
+  await sendFile(product.fileKey, res);
+});
 adminProductRouter.patch("/:id/status", async (req, res) => {
   const { status, reason } = statusSchema.parse(req.body);
   const data = await products.findOneAndUpdate(

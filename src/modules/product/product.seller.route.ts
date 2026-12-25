@@ -3,11 +3,12 @@ import { db } from "../../config/db.js";
 import { verifySeller, verifyToken } from "../../middlewares/auth.middleware.js";
 import { AppError } from "../../utils/AppError.js";
 import { toObjectId } from "../../utils/toObjectId.js";
+import { findSellerFile } from "../file/file.service.js";
 import { products } from "./product.service.js";
 import { productSchema } from "./product.validation.js";
 
-// Validates the category and price, and calculates the selling price
-async function prepare(input: unknown) {
+// Validates the category, price and file, and calculates the selling price
+async function prepare(input: unknown, sellerId: string) {
   const body = productSchema.parse(input);
   const categoryId = toObjectId(body.categoryId);
 
@@ -17,7 +18,8 @@ async function prepare(input: unknown) {
   if (body.discountPrice !== null && body.discountPrice >= body.price) {
     throw new AppError(400, "Discount price must be lower than the regular price");
   }
-  return { ...body, categoryId, finalPrice: body.discountPrice ?? body.price };
+  const file = await findSellerFile(body.fileKey, sellerId);
+  return { ...body, ...file, categoryId, finalPrice: body.discountPrice ?? body.price };
 }
 
 export const sellerProductRouter = Router();
@@ -25,16 +27,29 @@ sellerProductRouter.use(verifyToken, verifySeller);
 
 sellerProductRouter.get("/", async (req, res) => {
   const data = await products
-    .find({ sellerId: toObjectId(req.user!.id) })
-    .sort({ createdAt: -1 })
+    .aggregate([
+      { $match: { sellerId: toObjectId(req.user!.id) } },
+      { $sort: { createdAt: -1 } },
+      { $lookup: { from: "categories", localField: "categoryId", foreignField: "_id", as: "category" } },
+      { $addFields: { categoryName: { $first: "$category.name" } } },
+      { $project: { category: 0 } },
+    ])
     .toArray();
+  res.json({ success: true, data });
+});
+
+sellerProductRouter.get("/:id", async (req, res) => {
+  const data = await products.findOne({
+    _id: toObjectId(req.params.id), sellerId: toObjectId(req.user!.id),
+  });
+  if (!data) throw new AppError(404, "Product not found");
   res.json({ success: true, data });
 });
 
 sellerProductRouter.post("/", async (req, res) => {
   const now = new Date();
   const product = {
-    ...(await prepare(req.body)),
+    ...(await prepare(req.body, req.user!.id)),
     sellerId: toObjectId(req.user!.id),
     status: "pending",
     rejectionReason: null,
@@ -54,7 +69,7 @@ sellerProductRouter.put("/:id", async (req, res) => {
   const old = await products.findOne(filter);
   if (!old) throw new AppError(404, "Product not found");
 
-  const next = await prepare(req.body);
+  const next = await prepare(req.body, req.user!.id);
   const reviewFields = [
     "name", "categoryId", "shortDescription", "description",
     "thumbnail", "previewImages", "fileKey", "fileType", "fileSize", "tags",
