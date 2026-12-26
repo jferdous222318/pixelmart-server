@@ -2,8 +2,8 @@
 
 Express, TypeScript and MongoDB API for the PixelMart digital marketplace.
 
-- Live API: ADD_YOUR_SERVER_URL
-- Client repository: ADD_YOUR_CLIENT_REPO_URL
+- Live API: https://pixelmart-server-coral.vercel.app
+- Client repository: https://github.com/jferdous222318/pixelmart-client
 
 ## Features
 
